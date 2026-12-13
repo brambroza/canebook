@@ -8,8 +8,8 @@ import { Dot, Split } from '../ui/Split'
 import { KIND_ICON, Ledger } from '../ui/TxRow'
 
 const QUICK: Record<EntCol, [Kind, string][]> = {
-  jobs: [['in', 'รายรับ'], ['fuel', 'น้ำมัน'], ['other', 'รายจ่าย']],
-  trucks: [['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['in', 'รายรับ']],
+  jobs: [['in', 'เที่ยว'], ['fuel', 'น้ำมัน'], ['other', 'รายจ่าย']],
+  trucks: [['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['in', 'เที่ยว']],
   people: [['wage', 'จ่ายค่าแรง'], ['adv', 'เบิกเพิ่ม'], ['ret', 'รับคืน']],
 }
 
