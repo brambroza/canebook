@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { kmPerLiter, owed, summarize } from './calc'
+import { crewPay, kmPerLiter, owed, summarize } from './calc'
 import { buckets, prevRange, rangeOf } from './range'
-import { change, newDraft, toDraft, toTx, validate } from './entry'
+import { change, newDraft, toDraft, toTx, tripFuel, validate } from './entry'
+import { r2 } from './format'
 import type { Data, Tx } from './types'
 
 const tx = (id: string, o: Partial<Tx>): Tx => ({ id, type: 'out', date: '2026-12-01', amount: 100, at: Number(id), ...o })
@@ -56,7 +57,7 @@ describe('ฟอร์ม', () => {
   })
   it('แก้ไขรายการเดิมแล้วค่าไม่เพี้ยน', () => {
     for (const t of data.tx.filter(t => t.cat !== 'fix')) {
-      const back = toTx(toDraft(t), t.id)
+      const back = toTx(toDraft(t, data), t.id)
       for (const k of ['amount', 'liters', 'rate', 'odo', 'tons', 'person', 'date', 'at'] as const)
         if (t[k] !== undefined && !(k === 'rate' && t.type === 'in')) expect(back[k]).toBe(t[k])
     }
@@ -81,4 +82,55 @@ describe('ช่วงเวลาในหน้าสถิติ', () => {
     expect(b.reduce((s, x) => s + x.in, 0)).toBe(11400)
   })
   it('ช่วงยาวรวมเป็นรายเดือน', () => expect(buckets([], { from: '2026-11-15', to: '2027-03-02' }).map(b => b.key)).toEqual(['2026-11', '2026-12', '2027-01', '2027-02', '2027-03']))
+})
+
+describe('เที่ยว ทีมตัด และคนคีบ', () => {
+  const d: Data = {
+    jobs: [{ id: 'j', name: 'งาน', rate: 380 }],
+    people: [{ id: 'cut', name: 'ทีมดาว', rate: 120 }, { id: 'load', name: 'กิตติ', rate: 20 }],
+    trucks: [{ id: 't', name: 'อด 84-2724', kind: 'รถพ่วง' }],
+    tx: [
+      tx('1', { type: 'in', job: 'j', truck: 't', tons: 29.61, rate: 380, amount: 11251.8, cutter: 'cut', cutRate: 120, loader: 'load', loadRate: 20 }),
+      tx('2', { type: 'in', job: 'j', truck: 't', tons: 27.62, rate: 380, amount: 10495.6, cutter: 'cut', cutRate: 120 }),
+      tx('3', { cat: 'fuel', truck: 't', amount: 4426, liters: 112, rate: 39.52, trip: '1' }),
+      tx('4', { type: 'adv', person: 'cut', amount: 1000 }),
+      tx('5', { type: 'wage', person: 'cut', amount: 3000, deduct: 1000, settle: true }),
+    ],
+  }
+  it('ค่าตัด/คีบนับเป็นค่าแรงตั้งแต่จดเที่ยว และจ่ายเคลียร์แล้วไม่นับซ้ำ', () => {
+    const s = summarize(d.tx)
+    expect(s.wage).toBe(r2(57.23 * 120 + 29.61 * 20))
+    expect(s.out).toBe(r2(s.wage + 4426))
+  })
+  it('ค้างจ่ายต่อคน', () => {
+    expect(crewPay(d.tx, 'cut')).toEqual({ tons: 57.23, earned: 6867.6, paid: 3000, due: 3867.6 })
+    expect(crewPay(d.tx, 'load').due).toBe(592.2)
+    expect(owed(d.tx, 'cut')).toBe(0)
+  })
+  it('เที่ยวใหม่ใช้ทีมชุดเดิม คิดเงินและน้ำมันให้', () => {
+    let x = newDraft('in', d)
+    expect([x.truck, x.cutter, x.cutRate, x.loader]).toEqual(['t', 'cut', '120', ''])
+    x = change(change(x, 'tons', '37.74', d), 'fuelL', '101', d)
+    expect(x.amount).toBe('14341.2')
+    expect(x.fuelB).toBe('3991.52')
+    const t = toTx(x, 'n')
+    expect(t.loader).toBeUndefined()
+    expect(tripFuel(x, t, 'f')).toMatchObject({ trip: 'n', truck: 't', amount: 3991.52, liters: 101, rate: 39.52 })
+  })
+  it('แก้ไขเที่ยวแล้วดึงน้ำมันที่ผูกไว้กลับมา', () => {
+    const x = toDraft(d.tx[0], d)
+    expect([x.fuelId, x.fuelL, x.fuelB, x.cutter, x.cutRate]).toEqual(['3', '112', '4426', 'cut', '120'])
+    expect(tripFuel({ ...x, fuelB: '', fuelL: '' }, toTx(x, '1'), '3')).toBeNull()
+  })
+  it('ใส่น้ำมันไม่ครบ หรือไม่มีค่าตัด ไม่ให้บันทึก', () => {
+    const x = change(newDraft('in', d), 'tons', '10', d)
+    expect(validate({ ...x, fuelL: '50' }, d)?.field).toBe('fuelB')
+    expect(validate({ ...x, cutRate: '' }, d)?.field).toBe('cutRate')
+  })
+  it('จ่ายค่าแรงทีมตัด เติมยอดค้างให้ และห้ามจ่ายเกิน', () => {
+    const x = newDraft('wage', d, { person: 'cut' })
+    expect([x.pay, x.amount]).toEqual(['due', '3867.6'])
+    expect(validate({ ...x, amount: '5000' }, d)?.field).toBe('amount')
+    expect(toTx(x, 'w').settle).toBe(true)
+  })
 })

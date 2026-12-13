@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { inPeriod, kmPerLiter, owed, PARTS, summarize, type Period, type Sum } from '../lib/calc'
+import { crewPay, inPeriod, kmPerLiter, owed, PARTS, summarize, type Period, type Sum } from '../lib/calc'
 import { money } from '../lib/format'
 import type { Data, EntCol } from '../lib/types'
 import { Dot, Split } from '../ui/Split'
@@ -66,19 +66,26 @@ export function Trucks({ d, onOpen, onNew, period, setPeriod }: P & { period: Pe
 }
 
 export function People({ d, onOpen, onNew }: P) {
-  const list = d.people.map(p => ({ ...p, o: owed(d.tx, p.id) })).sort((a, b) => b.o - a.o || a.name.localeCompare(b.name, 'th'))
+  const list = d.people.map(p => ({ ...p, o: owed(d.tx, p.id), due: crewPay(d.tx, p.id).due }))
+    .sort((a, b) => b.due - a.due || b.o - a.o || a.name.localeCompare(b.name, 'th'))
+  const total = (k: 'o' | 'due') => list.reduce((a, p) => a + Math.max(0, p[k]), 0)
   return (
     <>
-      <Head title="เงินเบิกล่วงหน้า" add="เพิ่มคน" onAdd={() => onNew('people')} />
-      {list.length > 0 && <div className="bank"><span className="bank-mid"><small>ค้างหักรวม {list.filter(p => p.o > 0).length} คน</small>฿ {money(list.reduce((a, p) => a + Math.max(0, p.o), 0))}</span></div>}
+      <Head title="คนงาน" add="เพิ่มคน" onAdd={() => onNew('people')} />
+      {list.length > 0 && <div className="bank two-num">
+        <span className="bank-mid"><small>ค่าตัด/คีบค้างจ่าย</small>฿ {money(total('due'), 0)}</span>
+        <span className="bank-mid"><small>เงินเบิกค้างหัก</small>฿ {money(total('o'), 0)}</span>
+      </div>}
       {list.length > 0 && <div className="panel list">{list.map(p => (
         <button className="row" key={p.id} onClick={() => onOpen('people', p.id)}>
           <span className="face">{[...p.name].find(c => /[ก-ฮA-Za-z]/.test(c)) ?? '?'}</span>
-          <span className="row-main"><b>{p.name}</b><small>{p.role || 'พนักงาน'}</small></span>
-          {p.o > 0 ? <span className="row-num">{money(p.o)}</span> : <span className="soft">ไม่ค้าง</span>}
+          <span className="row-main"><b>{p.name}</b><small>{[p.role || 'พนักงาน', p.rate ? `${money(p.rate)} บาท/ตัน` : ''].filter(Boolean).join(', ')}</small></span>
+          {p.due > 0 || p.o > 0
+            ? <span className="row-num">{p.due > 0 ? <>{money(p.due)}<small>ค้างจ่าย</small></> : <>{money(p.o)}<small>เบิกค้าง</small></>}</span>
+            : <span className="soft">ไม่ค้าง</span>}
         </button>
       ))}</div>}
-      <p className="empty">{list.length ? 'เงินเบิกยังไม่นับเป็นรายจ่าย จะนับเมื่อจดค่าแรงเต็มจำนวนแล้วหักยอดเบิก กำไรจึงไม่ถูกหักซ้ำ' : 'ยังไม่มีพนักงาน เพิ่มชื่อคนขับหรือคนตัดก่อน แล้วจดยอดเบิกได้เลย'}</p>
+      <p className="empty">{list.length ? 'ค่าตัดและค่าคีบนับเป็นรายจ่ายตั้งแต่จดเที่ยว เงินเบิกนับเมื่อจ่ายค่าแรงแล้วหักยอดเบิก กำไรจึงไม่ถูกหักซ้ำ' : 'ยังไม่มีพนักงาน เพิ่มชื่อคนขับหรือคนตัดก่อน แล้วจดยอดเบิกได้เลย'}</p>
     </>
   )
 }

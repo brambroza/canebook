@@ -121,3 +121,12 @@ button:active { opacity: .7; }
 .splash { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 24px 16px; text-align: center; } .splash h1 { font-size: 30px; } .splash img { border-radius: 50%; } .login-card { display: grid; gap: 16px; width: min(400px, 100%); padding: 22px 18px; border-radius: 22px; background: var(--card); box-shadow: var(--shadow); text-align: left; } .login-card .btn { min-height: 56px; margin: 0; }
 @media (min-width: 640px) { .sheet { margin: auto; border-radius: 28px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* เที่ยว คนงาน สมุดรถ */
+.two-num { display: flex; flex-wrap: wrap; gap: 4px 28px; } .bank.two-num .bank-mid, .bank .two-num .bank-mid { font-size: 24px; }
+.row-num small { display: block; }
+.book { padding: 4px 12px; } .book .scroll { overflow-x: auto; } .book table { width: 100%; min-width: 330px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.book th, .book td { padding: 9px 4px; text-align: right; white-space: nowrap; } .book th:first-child, .book td:first-child { text-align: left; }
+.book td:nth-child(n+5), .book thead th:nth-child(n+5) { text-align: left; max-width: 64px; overflow: hidden; text-overflow: ellipsis; }
+.book thead th { font-size: 13px; font-weight: 500; color: var(--soft); } .book tbody tr { border-top: 1px solid var(--line); cursor: pointer; } .book tbody tr:focus-visible { outline: 2px solid var(--inv); }
+.book tfoot th { border-top: 1.5px solid var(--ink); font-weight: 650; } .book tfoot th:last-child { text-align: right; }

@@ -11,23 +11,23 @@ const name = (list: { id: string; name: string }[], id?: string) => list.find(x 
 export function txTitle(t: Tx, d: Data) {
   const who = name(d.people, t.person)
   switch (kindOf(t)) {
-    case 'in': return t.cat ?? 'รายรับ'
+    case 'in': return t.tons ? 'เที่ยว' : t.cat ?? 'รายรับ'
     case 'fuel': return 'น้ำมัน'
     case 'fix': return t.part && t.part !== 'อื่น ๆ' ? `ซ่อม ${t.part}` : 'ซ่อมรถ'
     case 'other': return OTHER_CATS.find(c => c[0] === t.cat)?.[1] ?? 'รายจ่าย'
     case 'adv': return `${who} เบิก`
-    case 'wage': return `${who} ค่าแรง`
+    case 'wage': return t.settle ? `${who} ค่าตัด/คีบ` : `${who} ค่าแรง`
     case 'ret': return `${who} คืนเงินเบิก`
   }
 }
 
 export const txText = (t: Tx, d: Data) =>
-  [txTitle(t, d), name(d.jobs, t.job), name(d.trucks, t.truck), t.shop, t.note, t.amount].join(' ').toLowerCase()
+  [txTitle(t, d), name(d.jobs, t.job), name(d.trucks, t.truck), name(d.people, t.cutter), name(d.people, t.loader), t.shop, t.note, t.amount].join(' ').toLowerCase()
 
 type RowProps = { d: Data; onOpen: (t: Tx) => void; flat?: boolean; hide?: boolean }
 
 function extra(t: Tx) {
-  if (t.type === 'in' && t.tons) return `${money(t.tons)} ตัน`
+  if (t.type === 'in' && t.tons) return `${money(t.tons, 3)} ตัน`
   if (t.cat === 'fuel' && t.liters) return `${money(t.liters)} ลิตร`
   if (t.type === 'wage' && t.deduct) return `หักเบิก ${money(t.deduct)}`
   return ''
@@ -37,7 +37,8 @@ function TxRow({ t, d, onOpen, flat, hide }: RowProps & { t: Tx }) {
   const kind = kindOf(t)
   const Icon = KIND_ICON[kind]
   const plus = t.type === 'in' || t.type === 'ret'
-  const sub = [name(d.trucks, t.truck), name(d.jobs, t.job), t.shop, t.note].filter(Boolean).join(', ')
+  const cutter = name(d.people, t.cutter)
+  const sub = [name(d.trucks, t.truck), cutter && `ตัด ${cutter}`, name(d.jobs, t.job), t.shop, t.note].filter(Boolean).join(', ')
   return (
     <button className="row" onClick={() => onOpen(t)}>
       <span className={`ico k-${kind}`}><Icon size={20} /></span>

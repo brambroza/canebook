@@ -1,13 +1,13 @@
 import { ChevronLeft, CirclePlus, Eye, EyeOff, LayoutGrid, Search } from 'lucide-react'
 import { useState } from 'react'
-import { newest, owed, summarize } from '../lib/calc'
+import { crewPay, newest, owed, summarize } from '../lib/calc'
 import { kindOf, type Kind } from '../lib/entry'
 import { money } from '../lib/format'
 import type { Data, EntCol, Tx } from '../lib/types'
 import { Split } from '../ui/Split'
 import { KIND_ICON, Ledger, txText } from '../ui/TxRow'
 
-export const TILES: [Kind, string][] = [['in', 'รายรับ'], ['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['adv', 'เบิกเงิน'], ['wage', 'ค่าแรง'], ['other', 'อื่น ๆ']]
+export const TILES: [Kind, string][] = [['in', 'เที่ยว'], ['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['adv', 'เบิกเงิน'], ['wage', 'ค่าแรง'], ['other', 'อื่น ๆ']]
 
 export const Tiles = ({ onAdd }: { onAdd: (k: Kind) => void }) => (
   <div className="tiles">
@@ -29,6 +29,7 @@ export function Home({ d, onAdd, onMore, onTx, onPeople, onAll, onOpen, onNew }:
   const s = summarize(d.tx)
   const m = (n: number) => (hide ? '•••••' : money(n, 0))
   const debts = d.people.map(p => owed(d.tx, p.id)).filter(o => o > 0)
+  const dues = d.people.map(p => crewPay(d.tx, p.id).due).filter(o => o > 0)
   const jobs = d.jobs.filter(j => !j.done).map(j => ({ ...j, s: summarize(d.tx.filter(t => t.job === j.id)) })).sort((a, b) => b.s.in - a.s.in)
   const recent = [...d.tx].sort(newest).slice(0, 8)
   const toggle = () => { setHide(!hide); try { localStorage.setItem(KEY, hide ? '0' : '1') } catch { /* จำไม่ได้ก็ใช้ต่อได้ */ } }
@@ -60,6 +61,7 @@ export function Home({ d, onAdd, onMore, onTx, onPeople, onAll, onOpen, onNew }:
         <button className="more" aria-label="จดรายการอื่น" onClick={onMore}><LayoutGrid size={22} /></button>
       </div>
 
+      {dues.length > 0 && <button className="panel debt" onClick={onPeople}><span>ค่าตัด/คีบค้างจ่าย {dues.length} ราย</span><b>{m(dues.reduce((a, b) => a + b, 0))}</b></button>}
       {debts.length > 0 && <button className="panel debt" onClick={onPeople}><span>เงินเบิกค้างหัก {debts.length} คน</span><b>{m(debts.reduce((a, b) => a + b, 0))}</b></button>}
 
       <h2 className="with">รายการล่าสุด{d.tx.length > 8 && <button className="link" onClick={onAll}>ดูทั้งหมด</button>}</h2>

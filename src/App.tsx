@@ -59,7 +59,15 @@ export function App({ note, menu }: { note?: (s: Store & { data: Data }) => Reac
   const close = () => setOpen(null)
   const saved = (msg: string) => { close(); say(msg) }
   const add = (kind: Kind, preset?: Partial<Draft>) => setOpen({ t: 'entry', init: newDraft(kind, data, preset) })
-  const onTx = (t: Tx) => setOpen({ t: 'entry', init: toDraft(t) })
+  const onTx = (t: Tx) => setOpen({ t: 'entry', init: toDraft(data.tx.find(x => x.id === t.trip) ?? t, data) })
+  // ลบเที่ยวพร้อมน้ำมันที่ผูกไว้ เลิกทำได้ทั้งคู่
+  const removeTx = async (t: Tx) => {
+    const fuel = data.tx.find(x => x.trip === t.id)
+    if (fuel) await remove('tx', fuel.id)
+    await remove('tx', t.id)
+    close()
+    say('ลบรายการแล้ว', async () => { await save('tx', t); if (fuel) await save('tx', fuel) })
+  }
   const lists = { d: data, onOpen: (col: EntCol, id: string) => setOpen({ t: 'detail', col, id }), onNew: (col: EntCol) => setOpen({ t: 'entity', col }) }
 
   const tab = (v: View, Icon: typeof House, text: string) =>
@@ -88,7 +96,7 @@ export function App({ note, menu }: { note?: (s: Store & { data: Data }) => Reac
 
       <div className="dock">
         <nav aria-label="เมนูหลัก">
-          {tab('home', House, 'หน้าแรก')}{tab('stats', ChartNoAxesColumn, 'สถิติ')}{tab('jobs', Wheat, 'งาน')}{tab('people', HandCoins, 'เงินเบิก')}{tab('trucks', Truck, 'รถ')}
+          {tab('home', House, 'หน้าแรก')}{tab('stats', ChartNoAxesColumn, 'สถิติ')}{tab('jobs', Wheat, 'งาน')}{tab('people', HandCoins, 'คนงาน')}{tab('trucks', Truck, 'รถ')}
         </nav>
         <button className="plus" aria-label="จดรายการ" onClick={() => setOpen({ t: 'pick' })}><Plus size={27} /></button>
       </div>
@@ -96,7 +104,7 @@ export function App({ note, menu }: { note?: (s: Store & { data: Data }) => Reac
       {open?.t === 'menu' && <Sheet key="menu" title="บัญชีผู้ใช้" onClose={close}>{menu}</Sheet>}
       {open?.t === 'pick' && <Sheet key="pick" title="จดอะไร" onClose={close}><Tiles onAdd={k => add(k)} /></Sheet>}
       {open?.t === 'entry' && <EntryForm key="entry" init={open.init} store={store} why={why} onClose={close} onSaved={saved}
-        onDelete={async t => { await remove('tx', t.id); close(); say('ลบรายการแล้ว', () => save('tx', t)) }} />}
+        onDelete={removeTx} />}
       {open?.t === 'entity' && <EntityForm key="entity" col={open.col} init={data[open.col].find(x => x.id === open.id) ?? {}} store={store} why={why} onClose={close} onSaved={saved} />}
       {open?.t === 'detail' && <Detail key={open.id} col={open.col} id={open.id} d={data} onClose={close} onTx={onTx}
         onAdd={k => add(k, { [FK[open.col]]: open.id })} onEdit={() => setOpen({ t: 'entity', col: open.col, id: open.id })}

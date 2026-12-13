@@ -1,7 +1,7 @@
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { owed, recentFirst } from '../lib/calc'
-import { change, KIND_LABEL, toTx, validate, type Draft, type Field } from '../lib/entry'
+import { crewCost, crewPay, owed, recentFirst } from '../lib/calc'
+import { change, KIND_LABEL, toTx, tripFuel, validate, type Draft, type Field } from '../lib/entry'
 import { daysAgo, money, num } from '../lib/format'
 import { IN_CATS, OTHER_CATS, REPAIRS, TRUCK_KINDS, type Data, type Tx } from '../lib/types'
 import type { Store } from '../lib/useStore'
@@ -38,13 +38,19 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
     let y = x
     try {
       // เก็บ id ที่สร้างแล้วกลับเข้าฟอร์ม ถ้าขั้นถัดไปพลาดจะได้ไม่เพิ่มชื่อซ้ำ
-      const done = (f: 'job' | 'truck' | 'person', id: string) => { y = { ...y, [f]: id }; setX(y) }
+      const done = (f: 'job' | 'truck' | 'person' | 'cutter' | 'loader', id: string) => { y = { ...y, [f]: id }; setX(y) }
       if (y.job === '+') { const id = crypto.randomUUID(); await store.save('jobs', { id, name: y.jobNew.trim(), rate: k === 'in' ? num(y.rate) : 0 }); done('job', id) }
       if (y.truck === '+') { const id = crypto.randomUUID(); await store.save('trucks', { id, name: y.truckNew.trim(), kind: y.truckKind }); done('truck', id) }
       if (y.person === '+') { const id = crypto.randomUUID(); await store.save('people', { id, name: y.personNew.trim() }); done('person', id) }
+      if (y.cutter === '+') { const id = crypto.randomUUID(); await store.save('people', { id, name: y.cutterNew.trim(), role: 'ทีมตัด', rate: num(y.cutRate) }); done('cutter', id) }
+      if (y.loader === '+') { const id = crypto.randomUUID(); await store.save('people', { id, name: y.loaderNew.trim(), role: 'คนคีบ', rate: num(y.loadRate) }); done('loader', id) }
       if (!y.id) { y = { ...y, id: crypto.randomUUID() }; setX(p => ({ ...p, id: y.id })) }
       const t = toTx(y, y.id!)
       await store.save('tx', t)
+      // น้ำมันของเที่ยวเก็บเป็นรายการแยก ผูกกับเที่ยวด้วย trip
+      const fuel = tripFuel(y, t, y.fuelId ?? crypto.randomUUID())
+      if (fuel) { await store.save('tx', fuel); setX(p => ({ ...p, fuelId: fuel.id })) }
+      else if (y.fuelId) { await store.remove('tx', y.fuelId); setX(p => ({ ...p, fuelId: undefined })) }
       onSaved(`บันทึก${KIND_LABEL[k]} ${money(t.amount)} บาทแล้ว`)
     } catch (e) {
       setErr(why(e))
@@ -64,8 +70,21 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
   )
   const person = (label: string) => (
     <Pick label={label} id="f-person" value={x.person} newName={x.personNew} onNew={set('personNew')} onChange={set('person')} addLabel="ชื่อพนักงาน"
-      items={recentFirst(d.people, d.tx, 'person').map(p => { const o = owed(d.tx, p.id, x.id); return { ...p, sub: o > 0 ? `ค้าง ${money(o)}` : p.role } })} />
+      items={recentFirst(d.people, d.tx, 'person').map(p => {
+        const due = crewPay(d.tx, p.id, x.id).due, o = owed(d.tx, p.id, x.id)
+        return { ...p, sub: due > 0 ? `ค้างจ่าย ${money(due)}` : o > 0 ? `เบิกค้าง ${money(o)}` : p.role }
+      })} />
   )
+  const crew = (f: 'cutter' | 'loader', label: string, rateField: 'cutRate' | 'loadRate', rateLabel: string) => <>
+    <Pick label={label} id={`f-${f}`} value={x[f]} none="ไม่มี" newName={x[`${f}New`]} onNew={set(`${f}New`)} onChange={set(f)} addLabel={f === 'cutter' ? 'ชื่อทีมตัด' : 'ชื่อคนคีบ'}
+      items={recentFirst(d.people, d.tx, f).sort((a, b) => Number(!!b.rate) - Number(!!a.rate)).map(p => ({ ...p, sub: p.rate ? `${money(p.rate)} บาท/ตัน` : p.role }))} />
+    {x[f] && <Num label={rateLabel} unit="บาท/ตัน" id={`f-${rateField}`} value={x[rateField]} onChange={set(rateField)} />}
+  </>
+  const trip = k === 'in' && x.cat !== 'อื่น ๆ'
+  const draftTrip = trip ? toTx(x, x.id ?? '') : null
+  const cut = draftTrip ? crewCost({ ...draftTrip, loader: undefined }) : 0
+  const load = draftTrip ? crewCost({ ...draftTrip, cutter: undefined }) : 0
+  const pay = k === 'wage' && x.person && x.person !== '+' ? crewPay(d.tx, x.person, x.id) : null
   const amount = (label = 'จำนวนเงิน') => <Amount label={label} id="f-amount" value={x.amount} onChange={set('amount')} />
   const odo = <Num label="เลขไมล์" unit="กม." id="f-odo" value={x.odo} onChange={set('odo')} />
   const debt = x.person && x.person !== '+' ? owed(d.tx, x.person, x.id) : 0
@@ -81,14 +100,31 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
         </div>
       </>
     }>
-      {k === 'in' && <>
-        {amount()}
-        {x.cat !== 'อื่น ๆ' && <div className="grid">
+      {trip && <>
+        <div className="grid">
           <Num label="น้ำหนัก" unit="ตัน" id="f-tons" value={x.tons} onChange={set('tons')} />
           <Num label="ราคา" unit="บาท/ตัน" id="f-rate" value={x.rate} onChange={set('rate')} />
-        </div>}
-        <Chips label="ประเภท" id="f-cat" value={x.cat} options={IN_CATS.map(same)} onChange={set('cat')} />
-        {job()}{truck('ไม่ระบุ')}
+        </div>
+        {amount('ค่าเที่ยว')}
+        {truck('ไม่ระบุ')}
+        {crew('cutter', 'ทีมตัด', 'cutRate', 'ค่าตัด')}
+        {crew('loader', 'คนคีบ', 'loadRate', 'ค่าคีบ')}
+        <div className="grid">
+          <Num label="น้ำมันเที่ยวนี้" unit="ลิตร" id="f-fuelL" value={x.fuelL} onChange={set('fuelL')} />
+          <Num label="เป็นเงิน" unit="บาท" id="f-fuelB" value={x.fuelB} onChange={set('fuelB')} />
+        </div>
+        {num(x.amount) > 0 && <dl className="calc">
+          <div><dt>ค่าเที่ยว</dt><dd>{money(num(x.amount))}</dd></div>
+          {cut > 0 && <div><dt>ค่าตัด</dt><dd>−{money(cut)}</dd></div>}
+          {load > 0 && <div><dt>ค่าคีบ</dt><dd>−{money(load)}</dd></div>}
+          {num(x.fuelB) > 0 && <div><dt>น้ำมัน</dt><dd>−{money(num(x.fuelB))}</dd></div>}
+          <div className="t"><dt>เหลือเที่ยวนี้</dt><dd>{money(num(x.amount) - cut - load - num(x.fuelB))}</dd></div>
+        </dl>}
+        {job()}
+      </>}
+      {k === 'in' && <>
+        {!trip && <>{amount()}{job()}{truck('ไม่ระบุ')}</>}
+        <Chips label="ประเภทรายรับ" id="f-cat" value={x.cat} options={IN_CATS.map(same)} onChange={set('cat')} />
       </>}
 
       {k === 'fuel' && <>
@@ -131,8 +167,10 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
       </>}
 
       {k === 'wage' && <>
-        {amount('ค่าแรงเต็มจำนวน')}
         {person('จ่ายให้ใคร')}
+        {pay && pay.earned > 0 && <Chips label="จ่ายค่าอะไร" id="f-pay" value={x.pay} onChange={set('pay')}
+          options={[['due', `ค่าตัด/คีบค้าง ${money(Math.max(0, pay.due))}`], ['', 'ค่าแรงอื่น']]} />}
+        {amount(x.pay === 'due' ? 'จ่ายค่าตัด/คีบ' : 'ค่าแรงเต็มจำนวน')}
         <Num label={`หักเงินเบิก (ค้างอยู่ ${money(Math.max(0, debt))})`} unit="บาท" id="f-deduct" value={x.deduct} onChange={set('deduct')} />
         <dl className="calc"><div className="t"><dt>จ่ายจริง</dt><dd>{money(num(x.amount) - num(x.deduct))}</dd></div></dl>
         {job('ส่วนกลาง')}{truck('ไม่ระบุ')}

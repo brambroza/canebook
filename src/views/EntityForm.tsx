@@ -11,14 +11,14 @@ export function EntityForm({ col, init, store, why, onClose, onSaved }: {
   col: EntCol; init: Any; store: Store & { data: Data }; why: (e: unknown) => string; onClose: () => void; onSaved: (msg: string) => void
 }) {
   const [x, setX] = useState<Record<string, string>>({
-    name: init.name ?? '', owner: init.owner ?? '', mill: init.mill ?? '', rate: init.rate ? String(init.rate) : '', role: init.role ?? '', kind: init.kind ?? TRUCK_KINDS[0],
+    name: init.name ?? '', owner: init.owner ?? '', mill: init.mill ?? '', rate: init.rate ? String(init.rate) : '', role: init.role ?? '', prate: init.rate && !('owner' in init) ? String(init.rate) : '', kind: init.kind ?? TRUCK_KINDS[0],
   })
   const [id] = useState(() => init.id ?? crypto.randomUUID())
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const f = (k: string) => ({ id: `f-${k}`, value: x[k], onChange: (v: string) => { setErr(''); setX(p => ({ ...p, [k]: v })) } })
   const label = ENT_LABEL[col]
-  const used = init.id ? store.data.tx.filter(t => t[FK[col]] === init.id).length : 0
+  const used = init.id ? store.data.tx.filter(t => t[FK[col]] === init.id || (col === 'people' && (t.cutter === init.id || t.loader === init.id))).length : 0
 
   async function run(job: () => Promise<void>, msg: string) {
     if (busy) return
@@ -30,7 +30,7 @@ export function EntityForm({ col, init, store, why, onClose, onSaved }: {
     if (!name) { setErr('ใส่ชื่อก่อนบันทึก'); document.getElementById('f-name')?.focus(); return }
     void run(() =>
       col === 'jobs' ? store.save('jobs', { id, name, owner: x.owner.trim(), mill: x.mill.trim(), rate: num(x.rate), done: init.done ?? false })
-      : col === 'people' ? store.save('people', { id, name, role: x.role.trim() })
+      : col === 'people' ? store.save('people', { id, name, role: x.role.trim(), rate: num(x.prate) })
       : store.save('trucks', { id, name, kind: x.kind }), `บันทึก${label}แล้ว`)
   }
 
@@ -43,7 +43,10 @@ export function EntityForm({ col, init, store, why, onClose, onSaved }: {
         <Num label="ราคา" unit="บาท/ตัน" {...f('rate')} />
         <Text label="เจ้าของไร่" {...f('owner')} /><Text label="โรงงานที่ส่ง" {...f('mill')} />
       </>}
-      {col === 'people' && <Text label="หน้าที่" placeholder="เช่น คนขับรถพ่วง" {...f('role')} />}
+      {col === 'people' && <>
+        <Text label="หน้าที่" placeholder="เช่น ทีมตัด คนคีบ คนขับ" {...f('role')} />
+        <Num label="ค่าแรงต่อตัน (ทีมตัด / คนคีบ)" unit="บาท/ตัน" {...f('prate')} />
+      </>}
       {col === 'trucks' && <Chips label="ประเภทรถ" {...f('kind')} options={TRUCK_KINDS.map(k => [k, k])} />}
       {init.id && (used
         ? <p className="soft">ลบไม่ได้เพราะมี {used} รายการผูกอยู่{col === 'jobs' ? ' ถ้างานจบแล้วให้ใช้ “ปิดงาน”' : ''}</p>

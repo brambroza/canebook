@@ -18,8 +18,11 @@ const clean = (r: Record<string, any>) =>
   Object.fromEntries(Object.entries(r).filter(([k, v]) => v !== null && k !== 'user_id' && k !== 'created_at'))
 
 function fromRow(r: any): Tx {
-  const { job_id, truck_id, person_id, ...rest } = clean(r)
-  return { ...rest, job: job_id, truck: truck_id, person: person_id, at: Date.parse(r.created_at) } as Tx
+  const { job_id, truck_id, person_id, cutter_id, loader_id, cut_rate, load_rate, trip_id, settle, ...rest } = clean(r)
+  return {
+    ...rest, job: job_id, truck: truck_id, person: person_id, cutter: cutter_id, loader: loader_id,
+    cutRate: cut_rate, loadRate: load_rate, trip: trip_id, settle: settle || undefined, at: Date.parse(r.created_at),
+  } as Tx
 }
 
 function toRow(t: Tx) {
@@ -30,6 +33,7 @@ function toRow(t: Tx) {
     job_id: n(t.job), truck_id: n(t.truck), person_id: n(t.person),
     tons: n(t.tons), rate: n(t.rate), liters: n(t.liters), odo: n(t.odo),
     part: n(t.part), parts: n(t.parts), labor: n(t.labor), shop: n(t.shop),
+    cutter_id: n(t.cutter), loader_id: n(t.loader), cut_rate: n(t.cutRate), load_rate: n(t.loadRate), trip_id: n(t.trip), settle: t.settle ?? false,
     deduct: t.deduct ?? 0, created_at: new Date(t.at).toISOString(),
   }
 }
@@ -40,7 +44,7 @@ export const backend: Backend = {
     return { jobs: jobs.map(clean) as Job[], people: people.map(clean) as Person[], trucks: trucks.map(clean) as Truck[], tx: entries.map(fromRow) }
   },
   async put(col, rec) {
-    const row: Record<string, unknown> = col === 'tx' ? toRow(rec as Tx) : rec
+    const row: Record<string, unknown> = col === 'tx' ? toRow(rec as Tx) : col === 'people' ? { rate: 0, ...rec } : rec
     const { error } = await supabase.from(TABLE[col]).upsert(row)
     if (error) throw error
   },

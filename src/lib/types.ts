@@ -1,5 +1,6 @@
 export type Job = { id: string; name: string; owner?: string; mill?: string; rate?: number; done?: boolean }
-export type Person = { id: string; name: string; role?: string }
+/** rate = ค่าแรงต่อตัน สำหรับทีมตัดและคนคีบ (0 = ไม่ได้คิดต่อตัน) */
+export type Person = { id: string; name: string; role?: string; rate?: number }
 export type Truck = { id: string; name: string; kind: string }
 export type TxType = 'in' | 'out' | 'adv' | 'wage' | 'ret'
 
@@ -23,6 +24,15 @@ export type Tx = {
   labor?: number
   shop?: string
   deduct?: number
+  /** เที่ยว: ทีมตัด คนคีบ และค่าแรงต่อตันตอนที่จด */
+  cutter?: string
+  loader?: string
+  cutRate?: number
+  loadRate?: number
+  /** น้ำมันที่จดพร้อมเที่ยว ชี้ไปที่ id ของเที่ยว */
+  trip?: string
+  /** ค่าแรงที่จ่ายเพื่อเคลียร์ค่าตัด/คีบค้าง (นับเป็นรายจ่ายไปแล้วตอนจดเที่ยว) */
+  settle?: boolean
 }
 
 export type Data = { jobs: Job[]; people: Person[]; trucks: Truck[]; tx: Tx[] }
