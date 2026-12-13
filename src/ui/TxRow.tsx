@@ -1,10 +1,10 @@
-import { Banknote, Fuel, HandCoins, ReceiptText, Truck, Undo2, Wrench } from 'lucide-react'
+import { Banknote, CalendarCheck, Fuel, HandCoins, ReceiptText, Truck, Undo2, Wrench } from 'lucide-react'
 import { newest } from '../lib/calc'
 import { kindOf, type Kind } from '../lib/entry'
 import { money, thaiDay } from '../lib/format'
 import { OTHER_CATS, type Data, type Tx } from '../lib/types'
 
-export const KIND_ICON = { in: Truck, fuel: Fuel, fix: Wrench, adv: HandCoins, wage: Banknote, other: ReceiptText, ret: Undo2 } satisfies Record<Kind, unknown>
+export const KIND_ICON = { in: Truck, fuel: Fuel, fix: Wrench, adv: HandCoins, wage: Banknote, other: ReceiptText, ret: Undo2, work: CalendarCheck } satisfies Record<Kind, unknown>
 
 const name = (list: { id: string; name: string }[], id?: string) => list.find(x => x.id === id)?.name ?? ''
 
@@ -16,7 +16,8 @@ export function txTitle(t: Tx, d: Data) {
     case 'fix': return t.part && t.part !== 'อื่น ๆ' ? `ซ่อม ${t.part}` : 'ซ่อมรถ'
     case 'other': return OTHER_CATS.find(c => c[0] === t.cat)?.[1] ?? 'รายจ่าย'
     case 'adv': return `${who} เบิก`
-    case 'wage': return t.settle ? `${who} ค่าตัด/คีบ` : `${who} ค่าแรง`
+    case 'wage': return t.settle ? `${who} รับค่าแรง` : `${who} ค่าแรง`
+    case 'work': return `${who} ทำงาน${t.days === 0.5 ? 'ครึ่งวัน' : ` ${money(t.days ?? 0, 1)} วัน`}`
     case 'ret': return `${who} คืนเงินเบิก`
   }
 }

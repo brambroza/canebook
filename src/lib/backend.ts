@@ -34,7 +34,7 @@ function toRow(t: Tx) {
     tons: n(t.tons), rate: n(t.rate), liters: n(t.liters), odo: n(t.odo),
     part: n(t.part), parts: n(t.parts), labor: n(t.labor), shop: n(t.shop),
     cutter_id: n(t.cutter), loader_id: n(t.loader), cut_rate: n(t.cutRate), load_rate: n(t.loadRate), trip_id: n(t.trip), settle: t.settle ?? false,
-    deduct: t.deduct ?? 0, created_at: new Date(t.at).toISOString(),
+    days: n(t.days), deduct: t.deduct ?? 0, created_at: new Date(t.at).toISOString(),
   }
 }
 
@@ -44,7 +44,7 @@ export const backend: Backend = {
     return { jobs: jobs.map(clean) as Job[], people: people.map(clean) as Person[], trucks: trucks.map(clean) as Truck[], tx: entries.map(fromRow) }
   },
   async put(col, rec) {
-    const row: Record<string, unknown> = col === 'tx' ? toRow(rec as Tx) : col === 'people' ? { rate: 0, ...rec } : rec
+    const row: Record<string, unknown> = col === 'tx' ? toRow(rec as Tx) : col === 'people' ? { rate: 0, pay: 'day', ...rec } : rec
     const { error } = await supabase.from(TABLE[col]).upsert(row)
     if (error) throw error
   },

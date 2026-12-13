@@ -1,9 +1,9 @@
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { crewCost, crewPay, owed, recentFirst } from '../lib/calc'
-import { change, KIND_LABEL, toTx, tripFuel, validate, type Draft, type Field } from '../lib/entry'
+import { change, KIND_LABEL, toTx, tripFuel, validate, workPeople, workTxs, type Draft, type Field } from '../lib/entry'
 import { daysAgo, money, num } from '../lib/format'
-import { IN_CATS, OTHER_CATS, REPAIRS, TRUCK_KINDS, type Data, type Tx } from '../lib/types'
+import { IN_CATS, OTHER_CATS, PAY_TYPES, payOf, REPAIRS, TRUCK_KINDS, type Data, type Tx } from '../lib/types'
 import type { Store } from '../lib/useStore'
 import { Amount, Chips, Num, Pick, Text } from '../ui/Fields'
 import { Sheet } from '../ui/Sheet'
@@ -37,6 +37,12 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
     setBusy(true)
     let y = x
     try {
+      if (k === 'work') {
+        const list = workTxs(y, d, () => crypto.randomUUID())
+        for (const t of list) await store.save('tx', t)
+        onSaved(`ลงวันทำงาน ${list.length} คน รวม ${money(list.reduce((a, t) => a + t.amount, 0))} บาทแล้ว`)
+        return
+      }
       // เก็บ id ที่สร้างแล้วกลับเข้าฟอร์ม ถ้าขั้นถัดไปพลาดจะได้ไม่เพิ่มชื่อซ้ำ
       const done = (f: 'job' | 'truck' | 'person' | 'cutter' | 'loader', id: string) => { y = { ...y, [f]: id }; setX(y) }
       if (y.job === '+') { const id = crypto.randomUUID(); await store.save('jobs', { id, name: y.jobNew.trim(), rate: k === 'in' ? num(y.rate) : 0 }); done('job', id) }
@@ -77,9 +83,12 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
   )
   const crew = (f: 'cutter' | 'loader', label: string, rateField: 'cutRate' | 'loadRate', rateLabel: string) => <>
     <Pick label={label} id={`f-${f}`} value={x[f]} none="ไม่มี" newName={x[`${f}New`]} onNew={set(`${f}New`)} onChange={set(f)} addLabel={f === 'cutter' ? 'ชื่อทีมตัด' : 'ชื่อคนคีบ'}
-      items={recentFirst(d.people, d.tx, f).sort((a, b) => Number(!!b.rate) - Number(!!a.rate)).map(p => ({ ...p, sub: p.rate ? `${money(p.rate)} บาท/ตัน` : p.role }))} />
+      items={recentFirst(d.people, d.tx, f).sort((a, b) => Number(payOf(b) === 'ton') - Number(payOf(a) === 'ton')).map(p => ({ ...p, sub: p.rate ? `${money(p.rate)} บาท/ตัน` : p.role }))} />
     {x[f] && <Num label={rateLabel} unit="บาท/ตัน" id={`f-${rateField}`} value={x[rateField]} onChange={set(rateField)} />}
   </>
+  const crewIds = x.crew.split(',').filter(Boolean)
+  const toggle = (id: string) => set('crew')(init.at ? id : crewIds.includes(id) ? crewIds.filter(i => i !== id).join(',') : [...crewIds, id].join(','))
+  const workSum = crewIds.reduce((a, i) => a + num(x.days) * (d.people.find(p => p.id === i)?.rate ?? 0), 0)
   const trip = k === 'in' && x.cat !== 'อื่น ๆ'
   const draftTrip = trip ? toTx(x, x.id ?? '') : null
   const cut = draftTrip ? crewCost({ ...draftTrip, loader: undefined }) : 0
@@ -96,7 +105,7 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
         <div className="acts">
           {init.at && <button type="button" className="btn ghost" aria-label="ลบรายการนี้" disabled={busy}
             onClick={async () => { setBusy(true); try { await onDelete(d.tx.find(t => t.id === init.id)!) } catch (e) { setErr(why(e)); setBusy(false) } }}><Trash2 size={22} /></button>}
-          <button className="btn grow" disabled={busy}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>
+          <button className="btn grow" disabled={busy}>{busy ? 'กำลังบันทึก…' : k === 'work' && !init.at && crewIds.length > 1 ? `บันทึก ${crewIds.length} คน` : 'บันทึก'}</button>
         </div>
       </>
     }>
@@ -166,11 +175,31 @@ export function EntryForm({ init, store, why, onClose, onSaved, onDelete }: Prop
         {k === 'adv' && job('ไม่ระบุ')}
       </>}
 
+      {k === 'work' && <>
+        <div className="group" role="group" aria-label="ใครมาทำงาน">
+          <span className="label">{init.at ? 'ใครมาทำงาน' : `ใครมาทำงาน (เลือกได้หลายคน${crewIds.length ? `, เลือกแล้ว ${crewIds.length}` : ''})`}</span>
+          <div className="chips">
+            {workPeople(d).map((p, i) => {
+              const unit = PAY_TYPES.find(t => t[0] === payOf(p))!
+              return <button type="button" key={p.id} id={i ? undefined : 'f-crew'} aria-pressed={crewIds.includes(p.id)} onClick={() => toggle(p.id)}>
+                {p.name}<small>{p.rate ? `${unit[1]} ${money(p.rate)} ${unit[2]}` : 'ยังไม่ตั้งค่าแรง'}</small></button>
+            })}
+          </div>
+          {!d.people.length && <p className="soft">ยังไม่มีคนงาน เพิ่มได้ที่เมนูคนงาน</p>}
+        </div>
+        <Chips label="ทำงานกี่วัน" id="f-days" value={x.days} options={[['1', 'เต็มวัน'], ['0.5', 'ครึ่งวัน']]} onChange={set('days')} />
+        {crewIds.length > 0 && <dl className="calc">
+          {crewIds.map(i => { const p = d.people.find(q => q.id === i); return <div key={i}><dt>{p?.name}</dt><dd>{money(num(x.days) * (p?.rate ?? 0))}</dd></div> })}
+          <div className="t"><dt>ค่าแรงรวม</dt><dd>{money(workSum)}</dd></div>
+        </dl>}
+        {job('ส่วนกลาง')}
+      </>}
+
       {k === 'wage' && <>
         {person('จ่ายให้ใคร')}
         {pay && pay.earned > 0 && <Chips label="จ่ายค่าอะไร" id="f-pay" value={x.pay} onChange={set('pay')}
-          options={[['due', `ค่าตัด/คีบค้าง ${money(Math.max(0, pay.due))}`], ['', 'ค่าแรงอื่น']]} />}
-        {amount(x.pay === 'due' ? 'จ่ายค่าตัด/คีบ' : 'ค่าแรงเต็มจำนวน')}
+          options={[['due', `ค่าแรงค้าง ${money(Math.max(0, pay.due))}`], ['', 'ค่าแรงอื่น']]} />}
+        {amount(x.pay === 'due' ? 'จ่ายค่าแรงค้าง' : 'ค่าแรงเต็มจำนวน')}
         <Num label={`หักเงินเบิก (ค้างอยู่ ${money(Math.max(0, debt))})`} unit="บาท" id="f-deduct" value={x.deduct} onChange={set('deduct')} />
         <dl className="calc"><div className="t"><dt>จ่ายจริง</dt><dd>{money(num(x.amount) - num(x.deduct))}</dd></div></dl>
         {job('ส่วนกลาง')}{truck('ไม่ระบุ')}

@@ -1,8 +1,8 @@
 import { Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { crewPay, inPeriod, kmPerLiter, owed, PARTS, summarize, type Period, type Sum } from '../lib/calc'
+import { balance, inPeriod, kmPerLiter, PARTS, summarize, type Period, type Sum } from '../lib/calc'
 import { money } from '../lib/format'
-import type { Data, EntCol } from '../lib/types'
+import { PAY_TYPES, payOf, type Data, type EntCol } from '../lib/types'
 import { Dot, Split } from '../ui/Split'
 
 const Periods = ({ value, onChange }: { value: Period; onChange: (p: Period) => void }) => (
@@ -65,27 +65,32 @@ export function Trucks({ d, onOpen, onNew, period, setPeriod }: P & { period: Pe
   )
 }
 
+export const payText = (p: { pay?: string; rate?: number; role?: string }) => {
+  const t = PAY_TYPES.find(x => x[0] === payOf(p as never))!
+  return [p.role, p.rate ? `${t[1]} ${money(p.rate)} ${t[2]}` : 'ยังไม่ตั้งค่าแรง'].filter(Boolean).join(', ')
+}
+
 export function People({ d, onOpen, onNew }: P) {
-  const list = d.people.map(p => ({ ...p, o: owed(d.tx, p.id), due: crewPay(d.tx, p.id).due }))
-    .sort((a, b) => b.due - a.due || b.o - a.o || a.name.localeCompare(b.name, 'th'))
-  const total = (k: 'o' | 'due') => list.reduce((a, p) => a + Math.max(0, p[k]), 0)
+  const list = d.people.map(p => ({ ...p, b: balance(d.tx, p.id) }))
+    .sort((a, b) => b.b.net - a.b.net || a.name.localeCompare(b.name, 'th'))
+  const total = (k: 'adv' | 'due' | 'net') => list.reduce((a, p) => a + Math.max(0, p.b[k]), 0)
   return (
     <>
       <Head title="คนงาน" add="เพิ่มคน" onAdd={() => onNew('people')} />
-      {list.length > 0 && <div className="bank two-num">
-        <span className="bank-mid"><small>ค่าตัด/คีบค้างจ่าย</small>฿ {money(total('due'), 0)}</span>
-        <span className="bank-mid"><small>เงินเบิกค้างหัก</small>฿ {money(total('o'), 0)}</span>
+      {list.length > 0 && <div className="bank">
+        <span className="bank-mid"><small>คงเหลือต้องจ่ายรวม</small>฿ {money(total('net'), 0)}</span>
+        <span className="bank-end"><span>ค่าแรงค้าง {money(total('due'), 0)}</span><span>เงินเบิกค้าง {money(total('adv'), 0)}</span></span>
       </div>}
       {list.length > 0 && <div className="panel list">{list.map(p => (
         <button className="row" key={p.id} onClick={() => onOpen('people', p.id)}>
           <span className="face">{[...p.name].find(c => /[ก-ฮA-Za-z]/.test(c)) ?? '?'}</span>
-          <span className="row-main"><b>{p.name}</b><small>{[p.role || 'พนักงาน', p.rate ? `${money(p.rate)} บาท/ตัน` : ''].filter(Boolean).join(', ')}</small></span>
-          {p.due > 0 || p.o > 0
-            ? <span className="row-num">{p.due > 0 ? <>{money(p.due)}<small>ค้างจ่าย</small></> : <>{money(p.o)}<small>เบิกค้าง</small></>}</span>
+          <span className="row-main"><b>{p.name}</b><small>{payText(p)}</small></span>
+          {p.b.net !== 0
+            ? <span className={`row-num ${p.b.net < 0 ? 'bad' : ''}`}>{money(Math.abs(p.b.net))}<small>{p.b.net < 0 ? 'ติดเงินอยู่' : 'คงเหลือต้องจ่าย'}</small></span>
             : <span className="soft">ไม่ค้าง</span>}
         </button>
       ))}</div>}
-      <p className="empty">{list.length ? 'ค่าตัดและค่าคีบนับเป็นรายจ่ายตั้งแต่จดเที่ยว เงินเบิกนับเมื่อจ่ายค่าแรงแล้วหักยอดเบิก กำไรจึงไม่ถูกหักซ้ำ' : 'ยังไม่มีพนักงาน เพิ่มชื่อคนขับหรือคนตัดก่อน แล้วจดยอดเบิกได้เลย'}</p>
+      <p className="empty">{list.length ? 'คงเหลือ = ค่าแรงจากวันทำงานหรือตันที่ทำ − ที่จ่ายแล้ว − เงินเบิกค้าง ตัวเลขสีแดงคือพนักงานเบิกเกินค่าแรง' : 'ยังไม่มีพนักงาน เพิ่มชื่อคนขับหรือคนตัดก่อน แล้วจดยอดเบิกได้เลย'}</p>
     </>
   )
 }

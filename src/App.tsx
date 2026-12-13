@@ -96,7 +96,7 @@ export function App({ note, menu }: { note?: (s: Store & { data: Data }) => Reac
 
       <div className="dock">
         <nav aria-label="เมนูหลัก">
-          {tab('home', House, 'หน้าแรก')}{tab('stats', ChartNoAxesColumn, 'สถิติ')}{tab('jobs', Wheat, 'งาน')}{tab('people', HandCoins, 'คนงาน')}{tab('trucks', Truck, 'รถ')}
+          {tab('home', House, 'หน้าแรก')}{tab('stats', ChartNoAxesColumn, 'สรุป')}{tab('jobs', Wheat, 'งาน')}{tab('people', HandCoins, 'คนงาน')}{tab('trucks', Truck, 'รถ')}
         </nav>
         <button className="plus" aria-label="จดรายการ" onClick={() => setOpen({ t: 'pick' })}><Plus size={27} /></button>
       </div>

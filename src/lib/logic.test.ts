@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { crewPay, kmPerLiter, owed, summarize } from './calc'
+import { balance, crewPay, kmPerLiter, owed, profitBy, seasonKey, seasonText, summarize } from './calc'
 import { buckets, prevRange, rangeOf } from './range'
-import { change, newDraft, toDraft, toTx, tripFuel, validate } from './entry'
+import { change, newDraft, toDraft, toTx, tripFuel, validate, workTxs } from './entry'
 import { r2 } from './format'
 import type { Data, Tx } from './types'
 
@@ -103,7 +103,7 @@ describe('เที่ยว ทีมตัด และคนคีบ', () =>
     expect(s.out).toBe(r2(s.wage + 4426))
   })
   it('ค้างจ่ายต่อคน', () => {
-    expect(crewPay(d.tx, 'cut')).toEqual({ tons: 57.23, earned: 6867.6, paid: 3000, due: 3867.6 })
+    expect(crewPay(d.tx, 'cut')).toEqual({ tons: 57.23, days: 0, earned: 6867.6, paid: 3000, due: 3867.6 })
     expect(crewPay(d.tx, 'load').due).toBe(592.2)
     expect(owed(d.tx, 'cut')).toBe(0)
   })
@@ -132,5 +132,40 @@ describe('เที่ยว ทีมตัด และคนคีบ', () =>
     expect([x.pay, x.amount]).toEqual(['due', '3867.6'])
     expect(validate({ ...x, amount: '5000' }, d)?.field).toBe('amount')
     expect(toTx(x, 'w').settle).toBe(true)
+  })
+})
+
+describe('จ้างรายวัน เหมา และคงเหลือ', () => {
+  const d: Data = {
+    jobs: [{ id: 'j', name: 'งาน' }],
+    people: [{ id: 'a', name: 'แดง', pay: 'day', rate: 350 }, { id: 'b', name: 'ดำ', pay: 'day', rate: 400 }, { id: 'c', name: 'ทีมดาว', pay: 'ton', rate: 120 }],
+    trucks: [],
+    tx: [
+      tx('1', { type: 'work', person: 'a', days: 1, rate: 350, amount: 350, job: 'j', date: '2026-10-05' }),
+      tx('2', { type: 'work', person: 'a', days: 0.5, rate: 350, amount: 175, job: 'j', date: '2026-12-05' }),
+      tx('3', { type: 'adv', person: 'a', amount: 300, date: '2026-12-05' }),
+      tx('4', { type: 'in', job: 'j', tons: 10, rate: 380, amount: 3800, cutter: 'c', cutRate: 120, date: '2026-09-28' }),
+    ],
+  }
+  it('วันทำงานนับเป็นค่าแรง และคงเหลือหักเงินเบิก', () => {
+    expect(summarize(d.tx).wage).toBe(350 + 175 + 1200)
+    expect(balance(d.tx, 'a')).toMatchObject({ days: 1.5, earned: 525, due: 525, adv: 300, net: 225 })
+    expect(balance(d.tx, 'c')).toMatchObject({ tons: 10, earned: 1200, net: 1200 })
+  })
+  it('ลงวันทำงานหลายคนพร้อมกัน ใช้คนชุดเดิม และค่าแรงตามคน', () => {
+    const x = newDraft('work', d)
+    expect([x.crew, x.days, x.job]).toEqual(['a', '1', 'j'])
+    const list = workTxs({ ...x, crew: 'a,b', days: '0.5' }, d, () => 'n')
+    expect(list.map(t => [t.person, t.amount])).toEqual([['a', 175], ['b', 200]])
+    expect(validate({ ...x, crew: 'c' }, d)).toBeNull()
+    expect(validate({ ...x, crew: '' }, d)?.field).toBe('crew')
+  })
+  it('กำไรต่อเดือนและต่อฤดู (ฤดูเริ่ม ต.ค.)', () => {
+    expect(seasonKey('2026-10-01')).toBe('2026')
+    expect(seasonKey('2027-09-30')).toBe('2026')
+    expect(seasonText('2026')).toBe('ฤดู 2569/70')
+    expect(profitBy(d, 'season').map(r => [r.key, r.sum.win])).toEqual([['2026', -525], ['2025', 2600]])
+    expect(profitBy(d, 'month').map(r => r.key)).toEqual(['2026-12', '2026-10', '2026-09'])
+    expect(profitBy(d, 'job')[0].sum.win).toBe(3800 - 1200 - 525)
   })
 })

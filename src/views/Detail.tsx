@@ -1,8 +1,9 @@
 import { Pencil } from 'lucide-react'
-import { crewPay, kmPerLiter, owed, PARTS, summarize } from '../lib/calc'
+import { balance, kmPerLiter, owed, PARTS, summarize } from '../lib/calc'
 import type { Kind } from '../lib/entry'
 import { money } from '../lib/format'
-import { ENT_LABEL, FK, type Data, type EntCol, type Tx } from '../lib/types'
+import { ENT_LABEL, FK, payOf, type Data, type EntCol, type Tx } from '../lib/types'
+import { payText } from './Lists'
 import { Sheet } from '../ui/Sheet'
 import { Dot, Split } from '../ui/Split'
 import { KIND_ICON, Ledger } from '../ui/TxRow'
@@ -10,7 +11,7 @@ import { KIND_ICON, Ledger } from '../ui/TxRow'
 const QUICK: Record<EntCol, [Kind, string][]> = {
   jobs: [['in', 'เที่ยว'], ['fuel', 'น้ำมัน'], ['other', 'รายจ่าย']],
   trucks: [['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['in', 'เที่ยว']],
-  people: [['wage', 'จ่ายค่าแรง'], ['adv', 'เบิกเพิ่ม'], ['ret', 'รับคืน']],
+  people: [['work', 'ลงวัน'], ['wage', 'จ่าย'], ['adv', 'เบิก'], ['ret', 'รับคืน']],
 }
 
 const dm = (s: string) => { const [, m, d] = s.split('-'); return `${+d}/${+m}` }
@@ -51,10 +52,11 @@ export function Detail({ col, id, d, onClose, onAdd, onEdit, onTx, onToggleJob }
   if (!e) return null
   const list = d.tx.filter(t => t[FK[col]] === id || (col === 'people' && (t.cutter === id || t.loader === id)))
   const s = summarize(list)
-  const crew = col === 'people' ? crewPay(d.tx, id) : null
+  const crew = col === 'people' ? balance(d.tx, id) : null
+  const person = col === 'people' ? d.people.find(p => p.id === id) : undefined
   const debt = col === 'people' ? owed(d.tx, id) : 0
   const job = col === 'jobs' ? d.jobs.find(j => j.id === id) : undefined
-  const sub = job ? [job.owner, job.mill && `ส่ง ${job.mill}`].filter(Boolean).join(' ') : 'kind' in e ? e.kind : 'role' in e ? e.role : ''
+  const sub = person ? payText(person) : job ? [job.owner, job.mill && `ส่ง ${job.mill}`].filter(Boolean).join(' ') : 'kind' in e ? e.kind : 'role' in e ? e.role : ''
   const line = (k: string, v: string, dot?: string) => <div key={k}><dt>{dot && <Dot k={dot} />}{k}</dt><dd>{v}</dd></div>
   const km = col === 'trucks' ? kmPerLiter(d.tx, id) : null
 
@@ -67,12 +69,12 @@ export function Detail({ col, id, d, onClose, onAdd, onEdit, onTx, onToggleJob }
     <Sheet title={e.name} onClose={onClose}>
       {col === 'people'
         ? <div className="bank"><span className="bank-top"><b>{e.name}</b><small>{sub}</small></span>
-            <span className="two-num">{crew!.earned > 0 && <span className="bank-mid"><small>ค่าตัด/คีบค้างจ่าย</small>฿ {money(crew!.due)}</span>}
-              <span className="bank-mid"><small>เงินเบิกค้างหัก</small>฿ {money(debt)}</span></span></div>
+            <span className="bank-mid"><small>{crew!.net < 0 ? 'ติดเงินอยู่ (เบิกเกินค่าแรง)' : 'คงเหลือต้องจ่าย'}</small>฿ {money(Math.abs(crew!.net))}</span>
+            <span className="bank-end"><span>ค่าแรงค้าง {money(crew!.due)}</span><span>เงินเบิกค้าง {money(debt)}</span></span></div>
         : <div className="bank"><span className="bank-top"><b>{e.name}</b><small>{money(s.tons, 1)} ตัน</small></span><span className="bank-mid"><small>{s.win < 0 ? 'ขาดทุน' : 'กำไร'}</small>฿ {money(Math.abs(s.win))}</span><Split sum={s} /><span className="bank-end"><span>{sub}</span></span></div>}
 
       <div className="quick">
-        {QUICK[col].filter(([k]) => k !== 'ret' || debt > 0).map(([k, t]) => {
+        {QUICK[col].filter(([k]) => (k !== 'ret' || debt > 0) && (k !== 'work' || payOf(person) !== 'ton')).map(([k, t]) => {
           const Icon = KIND_ICON[k]
           return <button key={k} onClick={() => onAdd(k)}><span><Icon size={17} /></span>{t}</button>
         })}
@@ -80,8 +82,12 @@ export function Detail({ col, id, d, onClose, onAdd, onEdit, onTx, onToggleJob }
 
       <dl className="panel lines">
         {col === 'people' ? <>
-          {crew!.earned > 0 && <>{line(`ตัด/คีบไป ${money(crew!.tons, 3)} ตัน`, money(crew!.earned))}{line('จ่ายค่าตัด/คีบแล้ว', money(crew!.paid))}</>}
-          {line('เบิกไปทั้งหมด', money(s.adv))}{line('หักและคืนแล้ว', money(s.adv - debt))}
+          {crew!.days > 0 && line(`ทำงาน ${money(crew!.days, 1)} วัน`, money(list.filter(t => t.type === 'work').reduce((a, t) => a + t.amount, 0)))}
+          {crew!.tons > 0 && line(`ตัด/คีบ ${money(crew!.tons, 3)} ตัน`, money(crew!.earned - list.filter(t => t.type === 'work').reduce((a, t) => a + t.amount, 0)))}
+          {line('จ่ายค่าแรงแล้ว', crew!.paid ? `−${money(crew!.paid)}` : '0')}
+          {line('เงินเบิกค้าง', debt ? `−${money(debt)}` : '0')}
+          <div className="t"><dt>{crew!.net < 0 ? 'ติดเงินอยู่' : 'คงเหลือต้องจ่าย'}</dt><dd>{money(Math.abs(crew!.net))}</dd></div>
+          {line('เบิกไปทั้งหมด', money(s.adv))}
           {line('ค่าแรงอื่นที่จ่าย', money(list.filter(t => t.type === 'wage' && !t.settle).reduce((a, t) => a + t.amount, 0)))}
         </> : <>
           {line(`รายรับ ${s.trips} เที่ยว ${money(s.tons)} ตัน`, money(s.in), 'win')}

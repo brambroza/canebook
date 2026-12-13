@@ -1,5 +1,5 @@
 import { daysAgo, iso, r2 } from './format'
-import type { Data, Tx } from './types'
+import { SEASON_START, type Data, type Tx } from './types'
 
 export type Sum = {
   in: number; out: number; win: number; tons: number; trips: number
@@ -24,7 +24,7 @@ export function summarize(list: Tx[]): Sum {
       const crew = crewCost(t)
       o.out += crew
       o.wage += crew
-    } else if (t.type === 'wage' && !t.settle) {
+    } else if (t.type === 'work' || (t.type === 'wage' && !t.settle)) {
       o.out += t.amount
       o.wage += t.amount
     } else if (t.type === 'out') {
@@ -49,16 +49,42 @@ export const owed = (tx: Tx[], person: string, skip?: string) =>
     return s
   }, 0))
 
-/** ค่าตัด/คีบของคนนี้: ตันที่ทำ ยอดที่ได้ ยอดที่จ่ายแล้ว และที่ยังค้างจ่าย */
+/** ค่าแรงของคนนี้จากวันทำงานและตันที่ตัด/คีบ: ยอดที่ได้ ที่จ่ายแล้ว และที่ยังค้างจ่าย */
 export function crewPay(tx: Tx[], person: string, skip?: string) {
-  let tons = 0, earned = 0, paid = 0
+  let tons = 0, days = 0, earned = 0, paid = 0
   for (const t of tx) {
     if (t.id === skip) continue
     const c = crewCost(t, person)
     if (c) { earned += c; tons += t.tons ?? 0 }
+    if (t.type === 'work' && t.person === person) { earned += t.amount; days += t.days ?? 0 }
     if (t.type === 'wage' && t.settle && t.person === person) paid += t.amount
   }
-  return { tons: Math.round(tons * 1000) / 1000, earned: r2(earned), paid: r2(paid), due: r2(earned - paid) }
+  return { tons: Math.round(tons * 1000) / 1000, days, earned: r2(earned), paid: r2(paid), due: r2(earned - paid) }
+}
+
+/** คงเหลือสุทธิ = ค่าแรงค้างจ่าย − เงินเบิกค้าง (ติดลบ = พนักงานติดเงินอยู่) */
+export function balance(tx: Tx[], person: string) {
+  const p = crewPay(tx, person)
+  const adv = owed(tx, person)
+  return { ...p, adv, net: r2(p.due - adv) }
+}
+
+export type Group = 'job' | 'month' | 'season'
+const day = (s: string) => { const [y, m] = s.split('-').map(Number); return { y, m } }
+export const seasonKey = (date: string) => { const { y, m } = day(date); return String(m >= SEASON_START ? y : y - 1) }
+export const seasonText = (key: string) => `ฤดู ${+key + 543}/${String((+key + 544) % 100).padStart(2, '0')}`
+export const monthText = (key: string) => new Date(+key.slice(0, 4), +key.slice(5, 7) - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })
+
+/** กำไรขาดทุนแยกตามงาน เดือน หรือฤดู เรียงล่าสุดก่อน งานที่ไม่ผูกอยู่แถว “ส่วนกลาง” */
+export function profitBy(d: Data, g: Group) {
+  const keyOf = (t: Tx) => (g === 'job' ? t.job ?? '' : g === 'month' ? t.date.slice(0, 7) : seasonKey(t.date))
+  const groups = new Map<string, Tx[]>()
+  for (const t of d.tx) groups.set(keyOf(t), [...(groups.get(keyOf(t)) ?? []), t])
+  const label = (k: string) => (g === 'job' ? d.jobs.find(j => j.id === k)?.name ?? 'ส่วนกลาง (ไม่ผูกงาน)' : g === 'month' ? monthText(k) : seasonText(k))
+  const last = (l: Tx[]) => l.reduce((m, t) => (t.date > m ? t.date : m), '')
+  return [...groups].map(([k, l]) => ({ key: k, label: label(k), sum: summarize(l), last: last(l), done: d.jobs.find(j => j.id === k)?.done }))
+    .filter(r => r.sum.in || r.sum.out)
+    .sort((a, b) => g === 'job' ? Number(!a.key) - Number(!b.key) || Number(a.done ?? 0) - Number(b.done ?? 0) || b.last.localeCompare(a.last) : b.key.localeCompare(a.key))
 }
 
 export const newest = (a: Tx, b: Tx) => b.date.localeCompare(a.date) || b.at - a.at

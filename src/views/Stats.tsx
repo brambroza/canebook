@@ -5,6 +5,7 @@ import { daysAgo, money } from '../lib/format'
 import { buckets, prevRange, rangeOf, rangeText, within, type Mode } from '../lib/range'
 import type { Data } from '../lib/types'
 import { Chart, Donut } from '../ui/Chart'
+import { Report } from './Report'
 
 const NAME = { week: 'สัปดาห์', month: 'เดือน', all: 'ทั้งหมด' } as const
 
@@ -41,6 +42,8 @@ export function Stats({ d }: { d: Data }) {
         <section className="panel"><h3><span className="arr up"><ArrowUp size={17} /></span>รายจ่าย</h3><b className="bad">{money(s.out, 0)}</b>{diff(s.out, p?.out)}</section>
       </div>
       <section className="panel net"><span>{s.win < 0 ? 'ขาดทุน' : 'กำไร'}</span><b className={s.win < 0 ? 'bad' : ''}>{money(Math.abs(s.win), 0)}</b><span>อ้อย {money(s.tons, 1)} ตัน</span></section>
+
+      <Report d={d} />
 
       <h2>จ่ายไปกับอะไร</h2>
       <section className="panel parts">

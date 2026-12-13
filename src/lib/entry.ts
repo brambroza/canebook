@@ -1,20 +1,20 @@
 import { crewPay, newest, owed } from './calc'
 import { daysAgo, money, num, r2 } from './format'
 import type { Data, Tx, TxType } from './types'
-import { IN_CATS, TRUCK_KINDS } from './types'
+import { IN_CATS, payOf, TRUCK_KINDS } from './types'
 
-export type Kind = 'in' | 'fuel' | 'fix' | 'adv' | 'wage' | 'other' | 'ret'
+export type Kind = 'in' | 'fuel' | 'fix' | 'adv' | 'wage' | 'other' | 'ret' | 'work'
 export const KIND_LABEL: Record<Kind, string> = {
-  in: 'เที่ยว', fuel: 'ค่าน้ำมัน', fix: 'ค่าซ่อมรถ', adv: 'เบิกล่วงหน้า', wage: 'ค่าแรง', other: 'รายจ่ายอื่น', ret: 'รับคืนเงินเบิก',
+  in: 'เที่ยว', fuel: 'ค่าน้ำมัน', fix: 'ค่าซ่อมรถ', adv: 'เบิกล่วงหน้า', wage: 'ค่าแรง', other: 'รายจ่ายอื่น', ret: 'รับคืนเงินเบิก', work: 'วันทำงาน',
 }
-const TYPE: Record<Kind, TxType> = { in: 'in', fuel: 'out', fix: 'out', other: 'out', adv: 'adv', wage: 'wage', ret: 'ret' }
+const TYPE: Record<Kind, TxType> = { in: 'in', fuel: 'out', fix: 'out', other: 'out', adv: 'adv', wage: 'wage', ret: 'ret', work: 'work' }
 export const kindOf = (t: Tx): Kind =>
   t.type !== 'out' ? t.type : t.cat === 'fuel' || t.cat === 'fix' ? t.cat : 'other'
 
 /** ค่าในฟอร์มเป็น string ทั้งหมด ค่า '+' ใน job/truck/person/cutter/loader คือกำลังเพิ่มใหม่
  *  fuelL/fuelB/fuelRate = น้ำมันที่จดพร้อมเที่ยว, pay = 'due' เมื่อจ่ายเคลียร์ค่าตัด/คีบค้าง */
 const FIELDS = ['date', 'amount', 'note', 'job', 'truck', 'person', 'cat', 'tons', 'rate', 'liters', 'odo', 'part', 'parts', 'labor', 'shop', 'deduct',
-  'cutter', 'loader', 'cutRate', 'loadRate', 'fuelL', 'fuelB', 'fuelRate', 'pay',
+  'cutter', 'loader', 'cutRate', 'loadRate', 'fuelL', 'fuelB', 'fuelRate', 'pay', 'days', 'crew',
   'jobNew', 'truckNew', 'personNew', 'cutterNew', 'loaderNew', 'truckKind'] as const
 export type Field = (typeof FIELDS)[number]
 export const NEW_FIELDS = ['job', 'truck', 'person', 'cutter', 'loader'] as const
@@ -41,6 +41,14 @@ export function newDraft(kind: Kind, d: Data, preset: Partial<Draft> = {}): Draf
     }
   }
   if (kind === 'fuel') draft.rate = lastFuelRate(d)
+  if (kind === 'work') {
+    // ทีมรายวันมักเป็นชุดเดิม ดึงคนจากวันทำงานล่าสุด
+    const work = d.tx.filter(t => t.type === 'work').sort(newest)
+    const lastDay = work[0]?.date
+    draft.days ||= '1'
+    if (!draft.crew) draft.crew = draft.person || [...new Set(work.filter(t => t.date === lastDay).map(t => t.person!))].join(',')
+    if (!draft.job) draft.job = work[0]?.job ?? (open.length === 1 ? open[0].id : '')
+  }
   if (kind === 'other') draft.cat ||= 'food'
   if (kind === 'wage' && draft.person) return change(draft, 'person', draft.person, d)
   if ((kind === 'fuel' || kind === 'fix' || kind === 'in') && !draft.truck && d.trucks.length === 1) draft.truck = d.trucks[0].id
@@ -52,7 +60,7 @@ export function toDraft(t: Tx, d: Data): Draft {
     const v = (t as Record<string, unknown>)[f]
     return [f, v === 0 || v == null ? '' : String(v)]
   })) as Record<Field, string>
-  const x: Draft = { ...blank(), ...s, truckKind: TRUCK_KINDS[0], kind: kindOf(t), id: t.id, at: t.at, touched: true, pay: t.settle ? 'due' : '' }
+  const x: Draft = { ...blank(), ...s, truckKind: TRUCK_KINDS[0], kind: kindOf(t), id: t.id, at: t.at, touched: true, pay: t.settle ? 'due' : '', crew: t.type === 'work' ? t.person ?? '' : '' }
   const fuel = d.tx.find(f => f.trip === t.id)
   if (fuel) Object.assign(x, { fuelId: fuel.id, fuelL: fuel.liters ? String(fuel.liters) : '', fuelB: String(fuel.amount), fuelRate: fuel.rate ? String(fuel.rate) : '' })
   else if (t.type === 'in') x.fuelRate = lastFuelRate(d)
@@ -96,6 +104,15 @@ export function validate(x: Draft, d: Data): { field: Field; msg: string } | nul
   if ((x.kind === 'fuel' || x.kind === 'fix') && !x.truck) return bad('truck', 'เลือกรถก่อน')
   if ((x.kind === 'adv' || x.kind === 'wage' || x.kind === 'ret') && !x.person) return bad('person', 'เลือกพนักงานก่อน')
   if (x.kind === 'fix' && !x.part) return bad('part', 'เลือกว่าซ่อมอะไร')
+  if (x.kind === 'work') {
+    const ids = x.crew.split(',').filter(Boolean)
+    if (!ids.length) return bad('crew', 'เลือกคนที่มาทำงาน')
+    const noRate = ids.map(i => d.people.find(p => p.id === i)).find(p => !p?.rate)
+    if (noRate) return bad('crew', `ยังไม่ได้ตั้งค่าแรงของ ${noRate.name} ตั้งได้ที่เมนูคนงาน`)
+    if (!(num(x.days) > 0)) return bad('days', 'ใส่จำนวนวัน')
+    if (!x.date) return bad('date', 'เลือกวันที่')
+    return null
+  }
   const trip = x.kind === 'in' && x.cat !== 'อื่น ๆ'
   if (trip && !(num(x.tons) > 0)) return bad('tons', 'ใส่น้ำหนักอ้อยของเที่ยวนี้')
   if (trip && x.cutter && !(num(x.cutRate) > 0)) return bad('cutRate', 'ใส่ค่าตัดต่อตัน')
@@ -110,7 +127,7 @@ export function validate(x: Draft, d: Data): { field: Field; msg: string } | nul
   if (x.kind === 'wage' && num(x.deduct) > o) return bad('deduct', `หักได้ไม่เกินยอดค้าง ${money(o)} บาท`)
   if (x.kind === 'wage' && x.pay === 'due') {
     const due = crewPay(d.tx, x.person, x.id).due
-    if (a > due) return bad('amount', `ค่าตัด/คีบค้างจ่ายเหลือ ${money(due)} บาท`)
+    if (a > due) return bad('amount', `ค่าแรงค้างจ่ายเหลือ ${money(due)} บาท`)
   }
   if (x.kind === 'ret' && a > o) return bad('amount', `คืนได้ไม่เกินยอดค้าง ${money(o)} บาท`)
   return null
@@ -146,3 +163,16 @@ export function tripFuel(x: Draft, trip: Tx, id: string): Tx | null {
   return { id, type: 'out', cat: 'fuel', date: trip.date, amount: b, liters: l > 0 ? l : undefined, rate: l > 0 ? r2(b / l) : undefined,
     truck: trip.truck, job: trip.job, trip: trip.id, note: '', at: trip.at + 1 }
 }
+
+/** วันทำงาน 1 รายการต่อ 1 คน ค่าแรง = วัน × ค่าแรงต่อวันของคนนั้น ณ วันที่จด */
+export function workTxs(x: Draft, d: Data, newId: () => string): Tx[] {
+  const days = num(x.days)
+  return x.crew.split(',').filter(Boolean).map((p, i) => {
+    const rate = d.people.find(q => q.id === p)?.rate ?? 0
+    return { id: x.id && i === 0 ? x.id : newId(), type: 'work', person: p, days, rate, amount: r2(days * rate), date: x.date,
+      job: x.job || undefined, note: x.note.trim(), at: x.at ?? Date.now() + i }
+  })
+}
+
+/** คนที่ลงวันทำงานได้: จ้างรายวันหรือเหมาต่อวันก่อน แล้วตามด้วยคนอื่น */
+export const workPeople = (d: Data) => [...d.people].sort((a, b) => Number(payOf(a) === 'ton') - Number(payOf(b) === 'ton'))

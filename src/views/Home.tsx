@@ -7,7 +7,7 @@ import type { Data, EntCol, Tx } from '../lib/types'
 import { Split } from '../ui/Split'
 import { KIND_ICON, Ledger, txText } from '../ui/TxRow'
 
-export const TILES: [Kind, string][] = [['in', 'เที่ยว'], ['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['adv', 'เบิกเงิน'], ['wage', 'ค่าแรง'], ['other', 'อื่น ๆ']]
+export const TILES: [Kind, string][] = [['in', 'เที่ยว'], ['work', 'วันทำงาน'], ['fuel', 'น้ำมัน'], ['fix', 'ซ่อมรถ'], ['adv', 'เบิกเงิน'], ['wage', 'จ่ายค่าแรง'], ['ret', 'รับคืน'], ['other', 'อื่น ๆ']]
 
 export const Tiles = ({ onAdd }: { onAdd: (k: Kind) => void }) => (
   <div className="tiles">
@@ -61,7 +61,7 @@ export function Home({ d, onAdd, onMore, onTx, onPeople, onAll, onOpen, onNew }:
         <button className="more" aria-label="จดรายการอื่น" onClick={onMore}><LayoutGrid size={22} /></button>
       </div>
 
-      {dues.length > 0 && <button className="panel debt" onClick={onPeople}><span>ค่าตัด/คีบค้างจ่าย {dues.length} ราย</span><b>{m(dues.reduce((a, b) => a + b, 0))}</b></button>}
+      {dues.length > 0 && <button className="panel debt" onClick={onPeople}><span>ค่าแรงค้างจ่าย {dues.length} คน</span><b>{m(dues.reduce((a, b) => a + b, 0))}</b></button>}
       {debts.length > 0 && <button className="panel debt" onClick={onPeople}><span>เงินเบิกค้างหัก {debts.length} คน</span><b>{m(debts.reduce((a, b) => a + b, 0))}</b></button>}
 
       <h2 className="with">รายการล่าสุด{d.tx.length > 8 && <button className="link" onClick={onAll}>ดูทั้งหมด</button>}</h2>
@@ -83,7 +83,7 @@ export function AllTx({ d, onTx, onBack }: { d: Data; onTx: (t: Tx) => void; onB
       <div className="back"><button aria-label="กลับ" onClick={onBack}><ChevronLeft size={26} /></button><h1>รายการทั้งหมด</h1></div>
       <label className="search"><Search size={19} /><input type="search" placeholder="ค้นหารถ งาน ชื่อคน" aria-label="ค้นหารายการ" value={q} onChange={e => { setQ(e.target.value); setMax(40) }} /></label>
       <div className="filter" role="group" aria-label="กรองประเภท">
-        {([['', 'ทั้งหมด'], ...TILES] as [Kind | '', string][]).map(([k, t]) => <button key={k} aria-pressed={k === kind} onClick={() => { setKind(k); setMax(40) }}>{t}</button>)}
+        {([['', 'ทั้งหมด'], ...TILES.filter(t => t[0] !== 'ret')] as [Kind | '', string][]).map(([k, t]) => <button key={k} aria-pressed={k === kind} onClick={() => { setKind(k); setMax(40) }}>{t}</button>)}
       </div>
       {list.length ? <Ledger list={list.slice(0, max)} d={d} onOpen={onTx} /> : <p className="empty">{d.tx.length ? 'ไม่พบรายการที่ตรงกับตัวกรอง' : 'ยังไม่มีรายการ'}</p>}
       {list.length > max && <button className="btn alt full" onClick={() => setMax(max + 40)}>ดูเพิ่ม</button>}
